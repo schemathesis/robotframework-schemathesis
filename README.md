@@ -57,16 +57,29 @@ Wrapper
 
 ```
 
+If the library can not create test cases, for example because the schema does not load,
+the template test (the test under `*** Test Cases ***`, `All Tests` above) fails with a
+message that names the cause:
+
+```
+SchemathesisLibrary could not create test cases: Could not load the schema from http://127.0.0.1/openapi.json: Connection failed
+Failed to establish a new connection: [Errno 111] Connection refused
+```
+
+The template test runs no Test Setup, keywords or Test Teardown. The library loads the
+schema before Suite Setup, and Suite Setup and Suite Teardown still run. `robot --dryrun`
+loads the schema too and fails the template test the same way.
+
 # Strict mode
 
 Not every operation in a schema can be turned into test cases. Schemathesis skips an
 operation it can not parse, for example one that refers to a component that does not
 exist in the schema, and that operation is never tested.
 
-By default the library raises an error that names every operation it could not parse,
-and the suite does not run. Import the library with `strict=False` to skip those
-operations instead, test the rest of the schema, and get a warning in the log that names
-what was skipped:
+By default the library generates no tests and fails the template test with an error that
+names every operation it could not parse. Import the library with `strict=False` to skip
+those operations instead, test the rest of the schema, and get a warning in the log that
+names what was skipped:
 
 ```robotframework
 *** Settings ***
@@ -76,7 +89,7 @@ Library             SchemathesisLibrary    url=http://127.0.0.1/openapi.json    
 Use `strict=False` knowingly. The skipped operations are not tested, the suite still
 passes, and the only sign that your coverage shrank is a warning in the log.
 
-Regardless of `strict`, the library always raises an error when the schema produces no
+Regardless of `strict`, the library fails the template test when the schema produces no
 test cases at all, because a suite without test cases passes without testing anything.
 
 # Authentication

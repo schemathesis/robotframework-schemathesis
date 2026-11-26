@@ -16,8 +16,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from DataDriver.ReaderConfig import ReaderConfig  # type: ignore
 from schemathesis import GenerationMode
 from schemathesis.config import SchemathesisConfig
+from schemathesis.core.errors import LoaderError
 from schemathesis.core.result import Ok
 from schemathesis.hooks import GLOBAL_HOOK_DISPATCHER
 
@@ -327,3 +329,31 @@ def test_load_schema_hooks_run_when_the_schema_is_loaded(
 
     assert {case.path for case in cases} == {"/good", "/added"}
     assert all("http://after-load-schema.example" in case.as_curl_command() for case in cases)
+
+
+def test_schema_url_that_can_not_be_downloaded_is_sanitized() -> None:
+    reader = SchemathesisReader(ReaderConfig())
+    reader.options = Options(max_examples=1, url="http://user:secret@127.0.0.1:1/openapi.json?token=abc&v=1")
+
+    with pytest.raises(LoaderError) as error:
+        reader.get_data_from_source()
+
+    assert str(error.value) == (
+        "Could not load the schema from http://[Filtered]@127.0.0.1:1/openapi.json?token=%5BFiltered%5D&v=1: "
+        "Connection failed\nFailed to establish a new connection: [Errno 111] Connection refused"
+    )
+
+
+def test_schema_file_that_can_not_be_loaded_names_the_path(tmp_path: Path) -> None:
+    schema = tmp_path / "not_a_schema.json"
+    schema.write_text("[]")
+    reader = SchemathesisReader(ReaderConfig())
+    reader.options = Options(max_examples=1, path=schema)
+
+    with pytest.raises(LoaderError) as error:
+        reader.get_data_from_source()
+
+    assert str(error.value) == (
+        f"Could not load the schema from {schema}: "
+        "The provided API schema does not appear to be a valid OpenAPI schema"
+    )
