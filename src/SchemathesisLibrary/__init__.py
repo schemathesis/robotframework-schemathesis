@@ -242,15 +242,19 @@ class SchemathesisLibrary(DynamicCore):
 
         # Strict Mode
 
-        Not every operation in a schema can be turned into test cases. An operation is skipped by
-        Schemathesis when it can not be parsed, for example when it refers to a component that does
-        not exist in the schema, or when one of its parameters is malformed. Such an operation is
-        never tested.
+        Not every operation in a schema can be turned into test cases. Schemathesis can not parse an
+        operation that refers to a missing component or has a malformed parameter, and a parsed
+        operation can still yield no test case: no value meets ``minimum: 10`` with ``maximum: 5``,
+        or no serializer handles its request body. None of these operations are tested. To test an
+        operation whose request body has no serializer, register a
+        [custom serializer](https://schemathesis.readthedocs.io/en/stable/guides/custom-serializers/)
+        in a module given with the ``hook`` argument.
 
         This is what the ``strict`` argument is about. With the default ``strict=True`` the library
-        generates no tests and fails the template test with an error that names every operation it
-        could not parse. With ``strict=False`` the operations are skipped, a warning that names them
-        is written to the log, and the rest of the schema is tested as usual.
+        generates no tests and fails the template test with an error that names every such
+        operation and the reason. With ``strict=False`` the operations are skipped, a warning that
+        names them goes to the console and to the Test Execution Errors section of ``log.html``,
+        and the rest of the schema is tested as usual.
 
         ```robotframework
         *** Settings ***
@@ -263,6 +267,11 @@ class SchemathesisLibrary(DynamicCore):
         fix, and you would rather test the parts that do work. Be aware of what it costs: the skipped
         operations are not tested, the suite still passes, and the only sign that your coverage
         shrank is a warning in the log. That is why the default is ``True``.
+
+        In negative mode (``mode = "negative"`` in ``schemathesis.toml``), Schemathesis skips an
+        operation with nothing to make invalid, such as one without parameters or a request body.
+        Such an operation has no negative test case to lose, so the library logs a warning that
+        names it whatever ``strict`` is, and tests the other operations.
 
         ``strict`` has no effect when the schema produces no test cases at all: the library fails the
         template test, because a suite without test cases passes without testing anything.

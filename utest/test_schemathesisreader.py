@@ -13,6 +13,7 @@
 # limitations under the License.
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -24,6 +25,10 @@ from schemathesis.core.result import Ok
 from schemathesis.hooks import GLOBAL_HOOK_DISPATCHER
 
 from src.SchemathesisLibrary.schemathesisreader import Options, SchemathesisReader
+
+if TYPE_CHECKING:
+    # Annotations only: pytest tries to collect any module-level class named Test*.
+    from DataDriver.ReaderConfig import TestCaseData
 
 DEFAULT_MAX_EXAMPLES = 100
 CONFIG_MAX_EXAMPLES_50 = 50
@@ -357,3 +362,105 @@ def test_schema_file_that_can_not_be_loaded_names_the_path(tmp_path: Path) -> No
         f"Could not load the schema from {schema}: "
         "The provided API schema does not appear to be a valid OpenAPI schema"
     )
+
+
+def _tested_operations(cases: "list[TestCaseData]") -> list[str]:
+    return [data.arguments["${case}"].operation.label for data in cases]
+
+
+UNTESTED_SCHEMA = """{
+  "openapi": "3.0.0",
+  "info": {"title": "Untested", "version": "1.0.0"},
+  "paths": {
+    "/good": {"get": {"responses": {"200": {"description": "ok"}}}},
+    "/bad": {"get": {"parameters": [{"$ref": "#/components/parameters/DoesNotExist"}],
+             "responses": {"200": {"description": "ok"}}}},
+    "/malformed": {"post": {
+      "requestBody": {"required": true, "content": {"not a media type": {"schema": {"type": "object"}}}},
+      "responses": {"200": {"description": "ok"}}
+    }},
+    "/impossible": {"get": {
+      "parameters": [{"name": "limit", "in": "query", "required": true,
+                      "schema": {"type": "integer", "minimum": 10, "maximum": 5}}],
+      "responses": {"200": {"description": "ok"}}
+    }}
+  }
+}"""
+
+UNTESTED_OPERATIONS = """Failed to parse these parts of the schema:
+- GET /bad: Unresolvable reference in the schema
+
+  Error details:
+      Reference: #/components/parameters/DoesNotExist
+      Component does not exist in the schema.
+- POST /malformed: Malformed media type: `not a media type`
+
+  Location:
+      requestBody -> content -> not a media type
+Use strict=False to skip parts that can not be parsed.
+Schemathesis generated no test case for these operations:
+- GET /impossible: Cannot generate test data for query parameter 'limit'
+  Schema:
+
+  {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 5
+  }
+
+  Nothing satisfies `minimum: 10` and `maximum: 5`
+Use strict=False to skip them."""
+
+
+@pytest.fixture
+def untested_schema(tmp_path: Path) -> Path:
+    schema = tmp_path / "untested.json"
+    schema.write_text(UNTESTED_SCHEMA)
+    return schema
+
+
+def test_strict_raises_one_error_naming_every_operation_that_is_not_tested(untested_schema: Path) -> None:
+    reader = SchemathesisReader(ReaderConfig())
+    reader.options = Options(max_examples=1, path=untested_schema)
+
+    with pytest.raises(ValueError) as error:
+        reader.get_data_from_source()
+
+    assert str(error.value) == UNTESTED_OPERATIONS
+
+
+def test_not_strict_tests_only_the_operations_that_can_be_tested(untested_schema: Path) -> None:
+    reader = SchemathesisReader(ReaderConfig())
+    reader.options = Options(max_examples=1, path=untested_schema, strict=False)
+
+    cases = reader.get_data_from_source()
+
+    assert _tested_operations(cases) == ["GET /good"]
+
+
+NEGATIVE_MODE_SCHEMA = """{
+  "openapi": "3.0.0",
+  "info": {"title": "Negative", "version": "1.0.0"},
+  "paths": {
+    "/good": {"get": {"responses": {"200": {"description": "ok"}}}},
+    "/search": {"get": {
+      "parameters": [{"name": "limit", "in": "query", "required": true, "schema": {"type": "integer"}}],
+      "responses": {"200": {"description": "ok"}}
+    }}
+  }
+}"""
+
+
+def test_negative_mode_skips_operations_with_nothing_to_negate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "schemathesis.toml").write_text('generation.mode = "negative"\n')
+    schema = tmp_path / "negative.json"
+    schema.write_text(NEGATIVE_MODE_SCHEMA)
+    monkeypatch.chdir(tmp_path)
+    reader = SchemathesisReader(ReaderConfig())
+    reader.options = Options(max_examples=1, path=schema)
+
+    cases = reader.get_data_from_source()
+
+    assert _tested_operations(cases) == ["GET /search"]

@@ -72,14 +72,18 @@ loads the schema too and fails the template test the same way.
 
 # Strict mode
 
-Not every operation in a schema can be turned into test cases. Schemathesis skips an
-operation it can not parse, for example one that refers to a component that does not
-exist in the schema, and that operation is never tested.
+Not every operation in a schema can be turned into test cases. Schemathesis can not
+parse an operation that refers to a missing component, and a parsed operation can still
+yield no test case: no value meets `minimum: 10` with `maximum: 5`, or no serializer
+handles its request body. None of these operations are tested. To test an operation
+whose request body has no serializer, register a
+[custom serializer](https://schemathesis.readthedocs.io/en/stable/guides/custom-serializers/)
+in a module given with the `hook` argument.
 
 By default the library generates no tests and fails the template test with an error that
-names every operation it could not parse. Import the library with `strict=False` to skip
-those operations instead, test the rest of the schema, and get a warning in the log that
-names what was skipped:
+names every such operation and the reason. Import the library with `strict=False` to skip
+those operations instead, test the rest of the schema, and get a warning that names what
+was skipped, on the console and in the Test Execution Errors section of `log.html`:
 
 ```robotframework
 *** Settings ***
@@ -88,6 +92,11 @@ Library             SchemathesisLibrary    url=http://127.0.0.1/openapi.json    
 
 Use `strict=False` knowingly. The skipped operations are not tested, the suite still
 passes, and the only sign that your coverage shrank is a warning in the log.
+
+In negative mode (`mode = "negative"` in the `[generation]` section of
+`schemathesis.toml`), Schemathesis skips an operation with nothing to make invalid, such
+as one without parameters or a request body. The library logs a warning that names it,
+whatever `strict` is, and tests the other operations.
 
 Regardless of `strict`, the library fails the template test when the schema produces no
 test cases at all, because a suite without test cases passes without testing anything.
